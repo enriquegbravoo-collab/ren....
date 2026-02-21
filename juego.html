@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Pixel RPG Hardcore</title>
+
+<style>
+body {
+    margin: 0;
+    background: #111;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* Pantallas */
+.fullScreenImage {
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    background: black;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+    z-index: 10;
+}
+
+.fullScreenImage img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+canvas {
+    image-rendering: pixelated;
+    border: 3px solid white;
+    display: none;
+    max-width: 100%;
+    height: auto;
+}
+
+/* CONTROLES MÓVILES */
+#mobileControls {
+    position: fixed;
+    bottom: 20px;
+    width: 100%;
+    display: none;
+    justify-content: space-between;
+    padding: 0 20px;
+    box-sizing: border-box;
+    z-index: 20;
+}
+
+.dpad {
+    display: grid;
+    grid-template-columns: 60px 60px 60px;
+    grid-template-rows: 60px 60px 60px;
+    gap: 5px;
+}
+
+.dpad button {
+    background: rgba(255,255,255,0.2);
+    border: 2px solid white;
+    color: white;
+    font-size: 20px;
+    border-radius: 10px;
+}
+
+.attackBtn {
+    width: 80px;
+    height: 80px;
+    background: crimson;
+    border: 3px solid white;
+    color: white;
+    font-size: 18px;
+    border-radius: 50%;
+}
+</style>
+</head>
+<body>
+
+<div id="introScreen" class="fullScreenImage">
+    <img src="intro.jpeg">
+</div>
+
+<div id="victoryScreen" class="fullScreenImage" style="display:none;">
+    <img src="victoria.jpeg">
+</div>
+
+<canvas id="game" width="320" height="352"></canvas>
+
+<!-- CONTROLES -->
+<div id="mobileControls">
+    <div class="dpad">
+        <div></div>
+        <button id="up">↑</button>
+        <div></div>
+        <button id="left">←</button>
+        <div></div>
+        <button id="right">→</button>
+        <div></div>
+        <button id="down">↓</button>
+        <div></div>
+    </div>
+    <button class="attackBtn" id="attack">ATK</button>
+</div>
+
+<script>
+const intro = document.getElementById("introScreen");
+const victoryScreen = document.getElementById("victoryScreen");
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const mobileControls = document.getElementById("mobileControls");
+
+intro.addEventListener("click", () => {
+    intro.style.display = "none";
+    canvas.style.display = "block";
+    if (isMobile()) mobileControls.style.display = "flex";
+    gameLoop();
+});
+
+victoryScreen.addEventListener("click", () => {
+    victoryScreen.style.display = "none";
+    canvas.style.display = "block";
+    if (isMobile()) mobileControls.style.display = "flex";
+    resetGame();
+    gameLoop();
+});
+
+function isMobile() {
+    return "ontouchstart" in window;
+}
+
+const TILE = 32;
+const ROWS = 10;
+const COLS = 10;
+
+let currentLevel = 0;
+let deaths = 0;
+let attacking = false;
+let attackTimer = 0;
+
+const levels = [];
+const enemiesPerLevel = [];
+
+function generateLevel(levelIndex) {
+    let map = [];
+    let enemies = [];
+
+    for (let y = 0; y < ROWS; y++) {
+        let row = [];
+        for (let x = 0; x < COLS; x++) {
+            if (y === 0 || y === ROWS-1 || x === 0 || x === COLS-1) {
+                row.push(1);
+            } else {
+                row.push(0);
+            }
+        }
+        map.push(row);
+    }
+
+    map[ROWS-2][COLS-2] = 2;
+
+    for (let i = 0; i < levelIndex + 1; i++) {
+        enemies.push({
+            x: Math.floor(Math.random() * (COLS-2) + 1) * TILE,
+            y: Math.floor(Math.random() * (ROWS-2) + 1) * TILE,
+            dirX: Math.random() < 0.5 ? 1 : -1,
+            dirY: Math.random() < 0.5 ? 1 : -1,
+            speed: 1 + levelIndex * 0.15
+        });
+    }
+
+    return { map, enemies };
+}
+
+for (let i = 0; i < 10; i++) {
+    let level = generateLevel(i);
+    levels.push(level.map);
+    enemiesPerLevel.push(level.enemies);
+}
+
+const player = {
+    x: TILE,
+    y: TILE,
+    size: 28,
+    speed: 2,
+    direction: "down"
+};
+
+const sprites = {
+    up: new Image(),
+    down: new Image(),
+    left: new Image(),
+    right: new Image()
+};
+
+sprites.up.src = "arriba y abajo.png";
+sprites.down.src = "arriba y abajo.png";
+sprites.left.src = "izquierda.png";
+sprites.right.src = "drecha.png";
+
+const keys = {};
+
+/* TECLADO */
+window.addEventListener("keydown", e => {
+    keys[e.key] = true;
+    if (e.code === "Space" && !attacking) {
+        attacking = true;
+        attackTimer = 10;
+    }
+});
+
+window.addEventListener("keyup", e => {
+    keys[e.key] = false;
+});
+
+/* CONTROLES TÁCTILES */
+function bindButton(id, keyName) {
+    const btn = document.getElementById(id);
+
+    btn.addEventListener("touchstart", e => {
+        e.preventDefault();
+        keys[keyName] = true;
+    });
+
+    btn.addEventListener("touchend", e => {
+        e.preventDefault();
+        keys[keyName] = false;
+    });
+}
+
+bindButton("up", "ArrowUp");
+bindButton("down", "ArrowDown");
+bindButton("left", "ArrowLeft");
+bindButton("right", "ArrowRight");
+
+document.getElementById("attack").addEventListener("touchstart", e => {
+    e.preventDefault();
+    if (!attacking) {
+        attacking = true;
+        attackTimer = 10;
+    }
+});
+
+function canMove(newX, newY) {
+    let tileX = Math.floor(newX / TILE);
+    let tileY = Math.floor(newY / TILE);
+    return levels[currentLevel][tileY][tileX] !== 1;
+}
+
+function resetGame() {
+    currentLevel = 0;
+    for (let i = 0; i < 10; i++) {
+        let level = generateLevel(i);
+        levels[i] = level.map;
+        enemiesPerLevel[i] = level.enemies;
+    }
+    player.x = TILE;
+    player.y = TILE;
+}
+
+function updateEnemies() {
+    let enemies = enemiesPerLevel[currentLevel];
+
+    enemies.forEach(e => {
+        e.x += e.dirX * e.speed;
+        e.y += e.dirY * e.speed;
+
+        let tileX = Math.floor(e.x / TILE);
+        let tileY = Math.floor(e.y / TILE);
+
+        if (levels[currentLevel][tileY][tileX] === 1) {
+            e.dirX *= -1;
+            e.dirY *= -1;
+        }
+
+        if (
+            e.x < player.x + player.size &&
+            e.x + TILE > player.x &&
+            e.y < player.y + player.size &&
+            e.y + TILE > player.y
+        ) {
+            deaths++;
+            resetGame();
+        }
+    });
+}
+
+function handleAttack() {
+    if (!attacking) return;
+
+    attackTimer--;
+    if (attackTimer <= 0) attacking = false;
+
+    let attackX = player.x;
+    let attackY = player.y;
+
+    if (player.direction === "up") attackY -= TILE;
+    if (player.direction === "down") attackY += TILE;
+    if (player.direction === "left") attackX -= TILE;
+    if (player.direction === "right") attackX += TILE;
+
+    let enemies = enemiesPerLevel[currentLevel];
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        let e = enemies[i];
+        if (
+            e.x < attackX + TILE &&
+            e.x + TILE > attackX &&
+            e.y < attackY + TILE &&
+            e.y + TILE > attackY
+        ) {
+            enemies.splice(i, 1);
+        }
+    }
+}
+
+function update() {
+    let newX = player.x;
+    let newY = player.y;
+
+    if (keys["ArrowUp"]) { newY -= player.speed; player.direction = "up"; }
+    if (keys["ArrowDown"]) { newY += player.speed; player.direction = "down"; }
+    if (keys["ArrowLeft"]) { newX -= player.speed; player.direction = "left"; }
+    if (keys["ArrowRight"]) { newX += player.speed; player.direction = "right"; }
+
+    if (canMove(newX, newY)) {
+        player.x = newX;
+        player.y = newY;
+    }
+
+    updateEnemies();
+    handleAttack();
+
+    let tileX = Math.floor(player.x / TILE);
+    let tileY = Math.floor(player.y / TILE);
+
+    if (
+        levels[currentLevel][tileY][tileX] === 2 &&
+        enemiesPerLevel[currentLevel].length === 0
+    ) {
+        currentLevel++;
+        if (currentLevel >= levels.length) {
+            canvas.style.display = "none";
+            mobileControls.style.display = "none";
+            victoryScreen.style.display = "flex";
+            return;
+        }
+        player.x = TILE;
+        player.y = TILE;
+    }
+}
+
+function drawMap() {
+    for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+            let tile = levels[currentLevel][y][x];
+
+            if (tile === 0) ctx.fillStyle = "#3aa655";
+            if (tile === 1) ctx.fillStyle = "#444";
+            if (tile === 2) {
+                ctx.fillStyle = enemiesPerLevel[currentLevel].length === 0 ? "#00ffff" : "#ffd700";
+            }
+
+            ctx.fillRect(x*TILE, y*TILE, TILE, TILE);
+        }
+    }
+}
+
+function drawEnemies() {
+    enemiesPerLevel[currentLevel].forEach(e => {
+        ctx.fillStyle = "red";
+        ctx.fillRect(e.x, e.y, TILE, TILE);
+    });
+}
+
+function drawAttack() {
+    if (!attacking) return;
+
+    let attackX = player.x;
+    let attackY = player.y;
+
+    if (player.direction === "up") attackY -= TILE;
+    if (player.direction === "down") attackY += TILE;
+    if (player.direction === "left") attackX -= TILE;
+    if (player.direction === "right") attackX += TILE;
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(attackX, attackY, TILE, TILE);
+}
+
+function drawHUD() {
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 320, 320, 32);
+
+    ctx.fillStyle = "white";
+    ctx.font = "16px monospace";
+    ctx.fillText("Nivel: " + (currentLevel + 1), 10, 340);
+    ctx.fillText("Muertes: " + deaths, 120, 340);
+    ctx.fillText("Enemigos: " + enemiesPerLevel[currentLevel].length, 220, 340);
+}
+
+function drawPlayer() {
+    ctx.drawImage(sprites[player.direction], player.x, player.y, player.size, player.size);
+}
+
+function gameLoop() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawMap();
+    update();
+    drawEnemies();
+    drawPlayer();
+    drawAttack();
+    drawHUD();
+    requestAnimationFrame(gameLoop);
+}
+</script>
+
+</body>
+</html>

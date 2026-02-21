@@ -1,0 +1,4 @@
+sprites.up.src = "arriba y abajo.png";
+sprites.down.src = "arriba y abajo.png";
+sprites.left.src = "izquierda.png";
+sprites.right.src = "drecha.png";
